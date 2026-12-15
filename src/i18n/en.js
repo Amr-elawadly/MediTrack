@@ -1,0 +1,353 @@
+/**
+ * English Localization Dictionary for MediTrack
+ */
+export default {
+  appName: 'MediTrack',
+  appSubtitle: 'Smart Medicine Reminder',
+  drawerTagline: 'Your Health Companion',
+  versionLabel: 'Version {{version}}',
+
+  common: {
+    back: 'Back',
+    menu: 'Menu',
+    skip: 'Skip',
+    next: 'Next',
+    done: 'Done',
+    getStarted: 'Get Started',
+    addMedicine: 'Add Medicine',
+    edit: 'Edit',
+    delete: 'Delete',
+    save: 'Save',
+    update: 'Update Medicine',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    preview: 'Preview',
+    all: 'All',
+    today: 'Today',
+    search: 'Search',
+    clear: 'Clear',
+    ok: 'OK',
+    daysUnit: 'days',
+    comingSoonBadge: 'Coming in Next Phase',
+  },
+
+  status: {
+    taken: 'Taken',
+    pending: 'Pending',
+    missed: 'Missed',
+    active: 'Active',
+    completed: 'Completed',
+    warning: 'Snoozed',
+  },
+
+  units: {
+    mg: 'mg',
+    ml: 'ml',
+    mcg: 'mcg',
+    g: 'g',
+    tablet: 'tablet',
+    capsule: 'capsule',
+    drops: 'drops',
+    iu: 'IU',
+  },
+
+  instructions: {
+    after_food: 'After food',
+    before_food: 'Before food',
+    with_food: 'With food',
+    none: 'No specific instructions',
+  },
+
+  tabs: {
+    home: 'Home',
+    medicines: 'Medicines',
+    schedule: 'Schedule',
+    history: 'History',
+  },
+
+  drawer: {
+    history: 'History',
+    darkLightMode: 'Dark / Light Mode',
+    language: 'Language',
+    english: 'English',
+    arabic: 'Arabic',
+    alarmTone: 'Alarm Tone',
+    waterTracker: 'Water Tracker',
+    healthTips: 'Health Tips',
+    about: 'About MediTrack',
+  },
+
+  onboarding: {
+    slide1Title: 'Never Miss Your Medicine',
+    slide1Body:
+      'Get timely local reminders and manage all your daily medications easily in one place.',
+    slide2Title: 'Smart Interval Scheduling',
+    slide2Body:
+      'Enter how many times per day and your first dose time — MediTrack calculates balanced daily intervals.',
+    slide3Title: '100% Private & Offline',
+    slide3Body:
+      'Your medication schedules and dose history stay securely on your device with no account or internet required.',
+  },
+
+  home: {
+    greeting: 'Welcome Back!',
+    goodMorning: 'Good Morning!',
+    goodAfternoon: 'Good Afternoon!',
+    goodEvening: 'Good Evening!',
+    greetingSub: 'Take care of your health today',
+    todaysProgress: "Today's Progress",
+    completedLabel: 'Completed',
+    scheduled: 'Scheduled',
+    takenCount: 'Taken',
+    pendingCount: 'Pending',
+    missedCount: 'Missed',
+    upcomingReminder: 'Upcoming Reminder',
+    allDoneTitle: 'All Doses Completed Today!',
+    allDoneSubtitle: 'Great job staying on track with your scheduled medications.',
+    noPendingLeft: 'No remaining pending doses for today.',
+    tapToConfirm: 'Tap to mark taken or snooze',
+    unlocksAtTime: 'Available at dose time',
+    emptyTitle: 'No Medicines Added Yet',
+    emptySubtitle:
+      'Add your first medication to generate a daily schedule and receive local reminders.',
+  },
+
+  medicines: {
+    title: 'My Medicines',
+    searchPlaceholder: 'Search medicines by name...',
+    onceDaily: '1 time daily',
+    timesDaily: '{{count}} times daily',
+    deleteTitle: 'Delete Medicine',
+    deleteMessage:
+      'Are you sure you want to remove "{{name}}"? Its upcoming reminders will be canceled while past history records remain preserved.',
+    noSearchResults: 'No medicines match your search.',
+    emptyTitle: 'Your Medicine List is Empty',
+    emptySubtitle:
+      'Keep track of dosages, food instructions, and daily frequencies offline.',
+  },
+
+  addMedicine: {
+    title: 'Add Medicine',
+    editTitle: 'Edit Medicine',
+    medicineName: 'Medicine Name',
+    medicineNamePlaceholder: 'e.g. Vitamin C',
+    medicinePhoto: 'Medicine Photo (Optional)',
+    medicinePhotoHint: 'Take a photo or choose from gallery. If not added, the default icon is used.',
+    takePhoto: 'Take Photo',
+    choosePhoto: 'Gallery',
+    removePhoto: 'Remove',
+    permissionTitle: 'Permission Required',
+    cameraPermissionDenied: 'Please allow camera access in Settings to take a medicine photo.',
+    galleryPermissionDenied: 'Please allow photo library access in Settings to select a medicine image.',
+    scanPhotoBtn: 'Scan Name',
+    scanningPhoto: 'Scanning medicine label...',
+    detectedNamesLabel: 'Detected on package (tap to select):',
+    detectedDosageChip: 'Use dosage: {{dosage}}',
+    scanNoText: 'No clear English label detected on photo. You can type the name below.',
+    scanApkOnlyHint:
+      'Offline name scanning from photo runs automatically in the installed Android APK.',
+    dosage: 'Dosage',
+    dosagePlaceholder: 'e.g. 500',
+    dosageUnit: 'Unit',
+    instructions: 'Instructions',
+    dosesPerDay: 'Number of Doses Per Day',
+    firstDoseTime: 'First Dose Time',
+    startDate: 'Start Date',
+    treatmentDuration: 'Treatment Duration',
+    endDateModeDuration: 'By Duration (Days)',
+    endDateModeDate: 'Select End Date',
+    durationDays: 'Duration (Days)',
+    endDate: 'End Date',
+    generatedScheduleTitle: 'Generated Daily Schedule',
+    intervalHours: 'Auto-calculated every {{hours}} hours',
+    intervalHoursMinutes: 'Auto-calculated every {{hours}}h {{minutes}}m',
+    nextDayBadge: 'Next day',
+    reviewPrompt: 'Please review the calculated schedule times below before saving.',
+    scheduleDisclaimer:
+      'Note: Equal 24-hour intervals are a scheduling convenience, not medical advice. Always follow your doctor’s or pharmacist’s actual prescription instructions.',
+    saveButton: 'Save Medicine',
+    updateButton: 'Update Medicine',
+    nameRequired: 'Please enter the medicine name.',
+    dosageRequired: 'Please enter a valid dosage amount.',
+    invalidEndDate: 'End date must be on or after the start date.',
+    startsTomorrowHint: '{{time}} has already passed today — first dose will start tomorrow at {{time}}.',
+    shellTitle: 'Prescription & Interval Form',
+    shellSubtitle:
+      'The complete medicine form with automatic 24-hour dose interval calculation will be implemented in the next phase.',
+  },
+
+  medicineDetails: {
+    title: 'Medicine Details',
+    notFound: 'Medicine record was not found.',
+    dosageLabel: 'Dosage',
+    instructionsLabel: 'Instructions',
+    frequencyLabel: 'Daily Frequency',
+    treatmentPeriod: 'Treatment Period',
+    fullSchedule: 'Daily Schedule Times',
+    upcomingDoses: "Today's & Upcoming Doses",
+    noUpcomingToday: 'Not scheduled for today based on treatment dates.',
+    editMedicine: 'Edit Medicine',
+    deleteMedicine: 'Delete Medicine',
+    shellTitle: 'Medication Overview',
+    shellSubtitle:
+      'Full dosage instructions, daily schedule breakdown, upcoming doses, and edit/delete actions will appear here.',
+  },
+
+  schedule: {
+    title: 'Daily Schedule',
+    statusLegendTitle: 'Dose Status Indicators',
+    markAsTaken: 'Mark Taken',
+    takenAtTime: 'Taken at {{time}}',
+    snoozedUntilTime: 'Snoozed until {{time}}',
+    availableAtTime: 'Available at {{time}}',
+    emptyTitle: 'No Doses Scheduled',
+    emptySubtitle:
+      'No medications are scheduled for this date. Add a medicine or pick another day.',
+  },
+
+  reminderModal: {
+    title: 'Time to take your medicine!',
+    scheduledFor: 'Scheduled for {{time}}',
+    markAsTaken: 'Mark as Taken',
+    remindLater: 'Remind Later (10 min)',
+    remindLaterMinutes: 'Remind Later ({{minutes}} min)',
+  },
+
+  history: {
+    title: 'History',
+    filterByDate: 'Filter by Date',
+    allDates: 'All Dates',
+    yesterday: 'Yesterday',
+    pickDate: 'Pick Date',
+    scheduledAt: 'Scheduled: {{time}}',
+    takenAt: 'Taken: {{time}}',
+    noFilterMatchesTitle: 'No Matching Records',
+    noFilterMatchesSubtitle: 'Try clearing or changing the selected date and status filters.',
+    resetFilters: 'Reset Filters',
+    emptyTitle: 'No Dose History Yet',
+    emptySubtitle:
+      'Completed and missed medication records will be logged locally here with date filtering.',
+    clearButton: 'Delete History',
+    clearTitle: 'Delete Medication History',
+    clearMessage:
+      'Are you sure you want to delete all recorded medication history? This action cannot be undone.',
+    clearConfirm: 'Delete All',
+  },
+
+  alarmTone: {
+    title: 'Alarm Tone',
+    classicBell: 'Classic Bell',
+    classicBellDesc: 'Warm traditional two-chime bell',
+    digitalAlarm: 'Digital Alarm',
+    digitalAlarmDesc: 'Crisp medical double-pulse beep',
+    gentleReminder: 'Gentle Reminder',
+    gentleReminderDesc: 'Soft ascending four-note chime',
+    playing: 'Stop',
+    testSoundBtn: 'Test Selected Sound',
+    testNotificationBtn: 'Send Test Alarm (5s)',
+    testNotificationSent:
+      'Test alarm set for 5 seconds! Lock your screen or go to Home to test.',
+    testNotificationUnsupported:
+      'Local alarms run on Android/iOS devices (use Test Selected Sound on Web).',
+    permissionTitle: 'Android Notification Permission',
+    permissionGranted: 'Allowed — local reminders are active',
+    permissionDenied: 'Permission required to deliver reminders',
+    grantPermissionBtn: 'Allow Notifications',
+    overlayTitle: 'Floating Popup Outside App',
+    overlayBody:
+      'In the installed MediTrack APK, enable "Appear on top / Display over other apps" so the medicine confirmation window pops up automatically even when you are outside the app.',
+    overlayBtn: 'Open "Appear on Top" Settings',
+    notificationPrefsTitle: 'Notification Preferences',
+    enableNotifications: 'Medication Reminders',
+    enableNotificationsSub: 'Receive local alerts at scheduled dose times',
+    snoozeDuration: 'Snooze Duration',
+    minutesOption: '{{minutes}} min',
+    androidBehaviorTitle: 'Important Android Alarm Notes',
+    androidBehaviorBody:
+      '• MediTrack routes reminders through Android’s Alarm audio channel and loops your chosen app tone so it sounds even in Silent or Vibrate mode (when Alarm volume is up) in the installed APK.\n• Expo Go uses standard notification sound only; custom .wav channels, lock-screen wake, and background auto-popup activate in the standalone Android APK build.',
+  },
+
+  notifications: {
+    reminderTitle: 'Time for {{name}}',
+    reminderBody: 'Dosage: {{dosage}} ({{time}}) • {{instruction}}',
+    missedTitle: 'Missed Dose: {{name}}',
+    missedBody: 'You missed your {{dosage}} dose scheduled for {{time}}. Tap to view History.',
+    testTitle: 'MediTrack Test Reminder',
+    testBody: 'Your {{tone}} alarm channel is active (500 mg sample dose).',
+  },
+
+  healthTips: {
+    title: 'Health Tips',
+    tipOfTheDay: 'Tip of the Day',
+    dailyBadge: 'Daily Health Tip',
+    wellnessTip: 'Wellness Tip',
+    backToTodayTip: "Today's Tip",
+    keyTakeaways: 'Key Takeaways',
+    moreTipsTitle: 'More Health Tips',
+    hydrationTitle: 'Daily Water Tracker',
+    hydrationSubtitle: 'Proper hydration supports safe medicine absorption (250 ml / glass)',
+    glassesProgress: '{{count}} / {{goal}} glasses ({{liters}} L)',
+    addGlassBtn: 'Add Glass (+250 ml)',
+    goalReachedBadge: 'Daily Goal Reached!',
+    dosDontsTitle: "Medication Safety: Do's & Don'ts",
+    dosDontsSubtitle: 'Essential rules for safe everyday medication handling',
+    doLabel: 'Do',
+    dontLabel: "Don't",
+    disclaimer:
+      'General educational wellness information only — not medical diagnosis or personalized treatment advice. Always follow your healthcare provider’s instructions.',
+    categories: {
+      all: 'All',
+      medication: 'Medication Safety',
+      nutrition: 'Nutrition & Water',
+      lifestyle: 'Sleep & Habits',
+    },
+  },
+
+  waterTracker: {
+    title: 'Water Tracker',
+    promptBanner: 'Time to hydrate! Tap below to check off your glass of water.',
+    todayHydration: "Today's Hydration",
+    subtitle: 'Tap a cup or the button below each time you drink a 250 ml glass',
+    glassesProgress: '{{count}} / {{goal}} glasses ({{liters}} L)',
+    goalReached: 'Daily Goal Reached!',
+    checkInBtn: 'I Drank a Glass (+250 ml)',
+    resetToday: 'Reset Today',
+    remindersCardTitle: 'Equal-Interval Daily Reminders',
+    remindersCardSubtitle: 'Receive automatic reminders spaced evenly across your day',
+    enableReminders: 'Water Reminders',
+    dailyGoalLabel: 'Daily Goal & Reminders Count',
+    glassesUnit: 'glasses',
+    startTimeLabel: 'First Reminder',
+    endTimeLabel: 'Last Reminder',
+    schedulePreviewTitle: 'Daily Reminder Times',
+    everyHours: 'Every {{hours}} hours',
+    everyHoursMinutes: 'Every {{hours}}h {{minutes}}m',
+    everyMinutes: 'Every {{minutes}} min',
+    testReminderBtn: 'Send Test Water Notification (5s)',
+    testReminderSent:
+      'Test water notification scheduled for 5 seconds — tap it when it arrives!',
+    notificationTitle: 'Time to Drink Water',
+    notificationBody:
+      'Reminder {{index}} of {{goal}} — tap to open Water Tracker and check off your glass!',
+  },
+
+  about: {
+    title: 'About MediTrack',
+    tagline: 'Smart Offline Medicine Reminder',
+    description:
+      'MediTrack helps you organize medication schedules, track daily adherence, and receive timely local reminders — completely offline with zero external servers.',
+    offlineTitle: 'Offline-First Privacy',
+    offlineBody:
+      'All medicines, dose records, and preferences are stored strictly on your device.',
+    disclaimerTitle: 'Medical Disclaimer',
+    disclaimerBody:
+      'MediTrack is a personal scheduling convenience tool and does not provide medical advice, diagnosis, or treatment recommendations. Always follow your doctor’s or pharmacist’s prescription instructions.',
+  },
+
+  appUpdate: {
+    title: 'New Version Available',
+    message: 'MediTrack v{{version}} is ready to download.',
+    downloadBtn: 'Download',
+    laterBtn: 'Later',
+  },
+};

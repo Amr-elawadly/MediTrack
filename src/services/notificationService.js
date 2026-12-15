@@ -1,0 +1,626 @@
+import { Linking, Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import {
+  AndroidAudioContentType,
+  AndroidAudioUsage,
+  AndroidImportance,
+  AndroidNotificationVisibility,
+} from 'expo-notifications';
+import { ALARM_SOUNDS, LEGACY_CHANNEL_IDS, getAlarmSoundById } from '../constants/sounds.js';
+import {
+  buildUpcomingMissedNotificationPlan,
+  buildUpcomingNotificationPlan,
+} from '../utils/notificationPlanner.js';
+import { generateWaterReminderSchedule } from '../utils/waterScheduleCalculator.js';
+import { formatTime12h, parseTime24, toTime24 } from '../utils/dateUtils.js';
+import { translate } from '../i18n/index.js';
+
+export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v1';
+export const MISSED_DOSE_CHANNEL_ID = 'meditrack_missed_doses_v1';
+
+let handlerConfigured = false;
+
+/**
+ * Configures foreground notification presentation behavior.
+ */
+export function configureNotificationHandler() {
+  if (Platform.OS === 'web' || handlerConfigured) return;
+
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+    handlerConfigured = true;
+  } catch (error) {
+    console.warn('[MediTrack Notifications] Handler setup skipped:', error?.message || error);
+  }
+}
+
+/**
+ * Registers versioned Android alarm channels configured with ALARM audio usage,
+ * bypassDnd, and enforceAudibility so custom tones play even on Silent/Vibrate.
+ */
+export async function ensureAndroidNotificationChannels() {
+  if (Platform.OS !== 'android') return;
+
+  for (const legacyId of LEGACY_CHANNEL_IDS) {
+    try {
+      await Notifications.deleteNotificationChannelAsync(legacyId);
+    } catch (_err) {
+      // Safe no-op
+    }
+  }
+
+  for (const sound of ALARM_SOUNDS) {
+    try {
+      await Notifications.setNotificationChannelAsync(sound.channelId, {
+        name: sound.channelName,
+        importance: AndroidImportance?.MAX ?? 7,
+        bypassDnd: true,
+        sound: sound.soundFilename,
+        vibrationPattern: [0, 400, 250, 400],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#14B8A6',
+        lockscreenVisibility: AndroidNotificationVisibility?.PUBLIC ?? 1,
+        audioAttributes: {
+          usage: AndroidAudioUsage?.ALARM ?? 4,
+          contentType: AndroidAudioContentType?.SONIFICATION ?? 4,
+          flags: {
+            enforceAudibility: true,
+            requestHardwareAudioVideoSynchronization: false,
+          },
+        },
+      });
+    } catch (error) {
+      console.warn(
+        `[MediTrack Notifications] Channel ${sound.channelId} setup failed:`,
+        error?.message || error
+      );
+    }
+  }
+
+  try {
+    await Notifications.setNotificationChannelAsync(WATER_CHANNEL_ID, {
+      name: 'MediTrack Water Reminders',
+      importance: AndroidImportance?.HIGH ?? 6,
+      sound: 'gentle_reminder.wav',
+      vibrationPattern: [0, 220, 120, 220],
+      enableVibrate: true,
+      enableLights: true,
+      lightColor: '#3B82F6',
+      lockscreenVisibility: AndroidNotificationVisibility?.PUBLIC ?? 1,
+    });
+  } catch (error) {
+    console.warn(
+      `[MediTrack Notifications] Water channel setup failed:`,
+      error?.message || error
+    );
+  }
+
+  try {
+    await Notifications.setNotificationChannelAsync(MISSED_DOSE_CHANNEL_ID, {
+      name: 'MediTrack Missed Dose Alerts',
+      importance: AndroidImportance?.HIGH ?? 6,
+      sound: 'gentle_reminder.wav',
+      vibrationPattern: [0, 300, 150, 300],
+      enableVibrate: true,
+      enableLights: true,
+      lightColor: '#EF4444',
+      lockscreenVisibility: AndroidNotificationVisibility?.PUBLIC ?? 1,
+    });
+  } catch (error) {
+    console.warn(
+      '[MediTrack Notifications] Missed-dose channel setup failed:',
+      error?.message || error
+    );
+  }
+}
+
+/**
+ * Checks current notification permission status without prompting.
+ */
+export async function getNotificationPermissionStatus() {
+  if (Platform.OS === 'web') {
+    return { granted: false, canAskAgain: false, status: 'unsupported' };
+  }
+
+  try {
+    const res = await Notifications.getPermissionsAsync();
+    return {
+      granted: Boolean(res?.granted || res?.status === 'granted'),
+      canAskAgain: res?.canAskAgain !== false,
+      status: res?.status || 'undetermined',
+    };
+  } catch (_err) {
+    return { granted: false, canAskAgain: false, status: 'unavailable' };
+  }
+}
+
+/**
+ * Requests OS permission to display local notifications.
+ */
+export async function requestNotificationPermissions() {
+  if (Platform.OS === 'web') {
+    return { granted: false, canAskAgain: false, status: 'unsupported' };
+  }
+
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    if (existing?.granted || existing?.status === 'granted') {
+      return {
+        granted: true,
+        canAskAgain: existing?.canAskAgain !== false,
+        status: existing?.status || 'granted',
+      };
+    }
+
+    const requested = await Notifications.requestPermissionsAsync();
+    return {
+      granted: Boolean(requested?.granted || requested?.status === 'granted'),
+      canAskAgain: requested?.canAskAgain !== false,
+      status: requested?.status || 'denied',
+    };
+  } catch (_err) {
+    return { granted: false, canAskAgain: false, status: 'unavailable' };
+  }
+}
+
+/**
+ * Dismisses active MediTrack dose reminder notifications from the shade
+ * (scoped to a single slotId when provided) while keeping unread missed-dose and water alerts.
+ */
+export async function dismissPresentedNotifications(slotId = null) {
+  if (Platform.OS === 'web') return;
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    if (Array.isArray(presented)) {
+      for (const notif of presented) {
+        const id = notif?.request?.identifier;
+        const data = notif?.request?.content?.data;
+        const type = data?.type;
+        if (!id) continue;
+        if (slotId) {
+          if (type === 'MEDITRACK_DOSE_REMINDER' && data?.slotId === slotId) {
+            await Notifications.dismissNotificationAsync(id);
+          }
+        } else if (
+          !type ||
+          type === 'MEDITRACK_DOSE_REMINDER' ||
+          type === 'MEDITRACK_TEST_ALARM'
+        ) {
+          await Notifications.dismissNotificationAsync(id);
+        }
+      }
+      return;
+    }
+  } catch (_err) {
+    // Fall back below when getPresentedNotificationsAsync is unavailable
+  }
+
+  if (!slotId) {
+    try {
+      await Notifications.dismissAllNotificationsAsync();
+    } catch (_err) {
+      // Safe no-op
+    }
+  }
+}
+
+/**
+ * Opens Android's "Appear on top / Display over other apps" settings screen
+ * so background reminders can automatically launch the floating confirmation window.
+ */
+export async function openOverlayPermissionSettings() {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Linking.sendIntent('android.settings.action.MANAGE_OVERLAY_PERMISSION');
+  } catch (_err) {
+    try {
+      await Linking.openSettings();
+    } catch (_innerErr) {
+      // Safe no-op
+    }
+  }
+}
+
+/**
+ * Cancels previously scheduled notification IDs safely.
+ */
+export async function cancelNotificationsByIds(notificationIds = []) {
+  if (Platform.OS === 'web' || !Array.isArray(notificationIds) || notificationIds.length === 0) {
+    return;
+  }
+
+  for (const id of notificationIds) {
+    if (!id) continue;
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch (_err) {
+      // Safe no-op if already fired or canceled
+    }
+  }
+}
+
+/**
+ * Cancels old notifications for a medicine and schedules upcoming reminders
+ * across a rolling 7-day window using AlarmManager.setAlarmClock on Android.
+ */
+export async function scheduleMedicineNotifications(
+  medicine,
+  {
+    alarmTone = 'classic',
+    notificationsEnabled = true,
+    doseRecords = {},
+    language = 'en',
+  } = {}
+) {
+  await cancelNotificationsByIds(medicine?.notificationIds);
+
+  if (Platform.OS === 'web' || !notificationsEnabled || !medicine) {
+    return [];
+  }
+
+  const perm = await requestNotificationPermissions();
+  if (!perm.granted) {
+    return [];
+  }
+
+  await ensureAndroidNotificationChannels();
+  const tone = getAlarmSoundById(alarmTone);
+  const now = new Date();
+  const plan = buildUpcomingNotificationPlan(medicine, doseRecords, now);
+  const missedPlan = buildUpcomingMissedNotificationPlan(medicine, doseRecords, now);
+  const scheduledIds = [];
+
+  for (const item of plan) {
+    const title = translate(language, 'notifications.reminderTitle', {
+      name: item.medicineName,
+    });
+    const body = translate(language, 'notifications.reminderBody', {
+      dosage: item.dosage,
+      time: formatTime12h(item.time24, language),
+      instruction: translate(language, `instructions.${item.instructions}`),
+    });
+
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          sound: tone.soundFilename,
+          color: '#0B2D5B',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          sticky: true,
+          autoDismiss: false,
+          data: {
+            type: 'MEDITRACK_DOSE_REMINDER',
+            slotId: item.slotId,
+            medicineId: item.medicineId,
+            medicineName: item.medicineName,
+            dosage: item.dosage,
+            instructions: item.instructions,
+            dateKey: item.dateKey,
+            time24: item.time24,
+            scheduledISO: item.scheduledISO,
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: item.triggerDate,
+          ...(Platform.OS === 'android'
+            ? { channelId: tone.channelId, delivery: 'alarmClock' }
+            : {}),
+        },
+      });
+      if (id) {
+        scheduledIds.push(id);
+      }
+    } catch (error) {
+      console.warn('[MediTrack Notifications] Failed to schedule dose:', error?.message || error);
+    }
+  }
+
+  for (const item of missedPlan) {
+    const title = translate(language, 'notifications.missedTitle', {
+      name: item.medicineName,
+    });
+    const body = translate(language, 'notifications.missedBody', {
+      dosage: item.dosage,
+      time: formatTime12h(item.time24, language),
+    });
+
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          sound: 'gentle_reminder.wav',
+          color: '#EF4444',
+          priority: Notifications.AndroidNotificationPriority.HIGH,
+          sticky: false,
+          autoDismiss: true,
+          data: {
+            type: 'MEDITRACK_DOSE_MISSED',
+            slotId: item.slotId,
+            medicineId: item.medicineId,
+            medicineName: item.medicineName,
+            dosage: item.dosage,
+            instructions: item.instructions,
+            dateKey: item.dateKey,
+            time24: item.time24,
+            scheduledISO: item.scheduledISO,
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: item.triggerDate,
+          ...(Platform.OS === 'android' ? { channelId: MISSED_DOSE_CHANNEL_ID } : {}),
+        },
+      });
+      if (id) {
+        scheduledIds.push(id);
+      }
+    } catch (error) {
+      console.warn(
+        '[MediTrack Notifications] Failed to schedule missed alert:',
+        error?.message || error
+      );
+    }
+  }
+
+  return scheduledIds;
+}
+
+/**
+ * Cancels only scheduled notifications matching one of the given data.type strings,
+ * preserving other notification types (e.g., medicine alarms vs water reminders).
+ */
+export async function cancelScheduledNotificationsByTypes(types = []) {
+  if (Platform.OS === 'web' || !Array.isArray(types) || types.length === 0) {
+    return;
+  }
+
+  try {
+    const typeSet = new Set(types);
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const req of scheduled || []) {
+      const notifType = req?.content?.data?.type;
+      if (notifType && typeSet.has(notifType) && req?.identifier) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(req.identifier);
+        } catch (_err) {
+          // Safe no-op
+        }
+      }
+    }
+  } catch (_err) {
+    // Safe no-op
+  }
+}
+
+/**
+ * Rebuilds all scheduled notifications across every medicine.
+ */
+export async function rescheduleAllMedicines(
+  medicines = [],
+  {
+    alarmTone = 'classic',
+    notificationsEnabled = true,
+    doseRecords = {},
+    language = 'en',
+  } = {}
+) {
+  if (Platform.OS === 'web') {
+    return {};
+  }
+
+  await cancelScheduledNotificationsByTypes(['MEDITRACK_DOSE_REMINDER', 'MEDITRACK_DOSE_MISSED']);
+  for (const med of medicines) {
+    await cancelNotificationsByIds(med?.notificationIds);
+  }
+
+  const idsByMedicine = {};
+  if (!notificationsEnabled) {
+    for (const med of medicines) {
+      idsByMedicine[med.id] = [];
+    }
+    return idsByMedicine;
+  }
+
+  const perm = await requestNotificationPermissions();
+  if (!perm.granted) {
+    for (const med of medicines) {
+      idsByMedicine[med.id] = [];
+    }
+    return idsByMedicine;
+  }
+
+  await ensureAndroidNotificationChannels();
+
+  for (const med of medicines) {
+    const ids = await scheduleMedicineNotifications(
+      { ...med, notificationIds: [] },
+      { alarmTone, notificationsEnabled, doseRecords, language }
+    );
+    idsByMedicine[med.id] = ids;
+  }
+
+  return idsByMedicine;
+}
+
+/**
+ * Schedules a 5-second AlarmClock test reminder so the user can test
+ * background / locked-screen / Silent mode alarm delivery.
+ */
+export async function sendTestNotification({ alarmTone = 'classic', language = 'en' } = {}) {
+  if (Platform.OS === 'web') {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  const perm = await requestNotificationPermissions();
+  if (!perm.granted) {
+    return { ok: false, reason: 'permission_denied' };
+  }
+
+  await ensureAndroidNotificationChannels();
+  const tone = getAlarmSoundById(alarmTone);
+  const targetDate = new Date(Date.now() + 5000);
+  const time24 = toTime24(targetDate.getHours(), targetDate.getMinutes());
+
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: translate(language, 'notifications.testTitle'),
+        body: translate(language, 'notifications.testBody', {
+          tone: translate(language, tone.labelKey),
+        }),
+        sound: tone.soundFilename,
+        color: '#0B2D5B',
+        priority: Notifications.AndroidNotificationPriority.MAX,
+        data: {
+          type: 'MEDITRACK_TEST_ALARM',
+          medicineName: 'Vitamin C (Test)',
+          dosage: '500 mg',
+          instructions: 'after_food',
+          time24,
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: targetDate,
+        ...(Platform.OS === 'android'
+          ? { channelId: tone.channelId, delivery: 'alarmClock' }
+          : {}),
+      },
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('[MediTrack Notifications] Test notification failed:', error?.message || error);
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/**
+ * Schedules daily recurring equal-interval water reminders between startTime and endTime.
+ */
+export async function scheduleWaterReminders({
+  enabled = true,
+  startTime = '08:00',
+  endTime = '22:00',
+  count = 8,
+  language = 'en',
+} = {}) {
+  if (Platform.OS === 'web') {
+    return [];
+  }
+
+  await cancelScheduledNotificationsByTypes(['MEDITRACK_WATER_REMINDER']);
+
+  if (!enabled) {
+    return [];
+  }
+
+  const perm = await requestNotificationPermissions();
+  if (!perm.granted) {
+    return [];
+  }
+
+  await ensureAndroidNotificationChannels();
+  const { times } = generateWaterReminderSchedule(startTime, endTime, count);
+  const scheduledIds = [];
+
+  for (let idx = 0; idx < times.length; idx++) {
+    const time24 = times[idx];
+    const { hours, minutes } = parseTime24(time24);
+
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: translate(language, 'waterTracker.notificationTitle'),
+          body: translate(language, 'waterTracker.notificationBody', {
+            index: idx + 1,
+            goal: times.length,
+          }),
+          sound: 'gentle_reminder.wav',
+          color: '#14B8A6',
+          priority: Notifications.AndroidNotificationPriority.HIGH,
+          autoDismiss: true,
+          sticky: false,
+          data: {
+            type: 'MEDITRACK_WATER_REMINDER',
+            time24,
+            glassIndex: idx + 1,
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DAILY,
+          hour: hours,
+          minute: minutes,
+          ...(Platform.OS === 'android' ? { channelId: WATER_CHANNEL_ID } : {}),
+        },
+      });
+      if (id) {
+        scheduledIds.push(id);
+      }
+    } catch (error) {
+      console.warn('[MediTrack Water] Failed to schedule reminder:', error?.message || error);
+    }
+  }
+
+  return scheduledIds;
+}
+
+/**
+ * Sends a 5-second test water notification so the user can test clicking it to open Water Tracker.
+ */
+export async function sendTestWaterNotification({ language = 'en', goal = 8 } = {}) {
+  if (Platform.OS === 'web') {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  const perm = await requestNotificationPermissions();
+  if (!perm.granted) {
+    return { ok: false, reason: 'permission_denied' };
+  }
+
+  await ensureAndroidNotificationChannels();
+  const targetDate = new Date(Date.now() + 5000);
+
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: translate(language, 'waterTracker.notificationTitle'),
+        body: translate(language, 'waterTracker.notificationBody', {
+          index: 1,
+          goal,
+        }),
+        sound: 'gentle_reminder.wav',
+        color: '#14B8A6',
+        priority: Notifications.AndroidNotificationPriority.HIGH,
+        autoDismiss: true,
+        sticky: false,
+        data: {
+          type: 'MEDITRACK_WATER_REMINDER',
+          isTest: true,
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: targetDate,
+        ...(Platform.OS === 'android' ? { channelId: WATER_CHANNEL_ID } : {}),
+      },
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('[MediTrack Water] Test notification failed:', error?.message || error);
+    return { ok: false, reason: 'error' };
+  }
+}
+
+export { Notifications };
