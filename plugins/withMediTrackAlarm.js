@@ -184,8 +184,9 @@ function withMediTrackManifest(config) {
 function withMediTrackBuildGradle(config) {
   return withAppBuildGradle(config, (cfg) => {
     if (cfg.modResults.language === 'groovy') {
-      const targetDep = "implementation project(':expo-notifications')";
-      if (!cfg.modResults.contents.includes(targetDep)) {
+      const notifVersion = require('expo-notifications/package.json').version;
+      const targetDep = `if (findProject(':expo-notifications') != null) { implementation project(':expo-notifications') } else { implementation 'host.exp.exponent:expo.modules.notifications:${notifVersion}' }`;
+      if (!cfg.modResults.contents.includes('expo.modules.notifications')) {
         cfg.modResults.contents = cfg.modResults.contents.replace(
           /dependencies\s*\{/,
           `dependencies {\n    ${targetDep}`
