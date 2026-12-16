@@ -12,13 +12,21 @@ import {
   buildUpcomingNotificationPlan,
 } from '../utils/notificationPlanner.js';
 import { generateWaterReminderSchedule } from '../utils/waterScheduleCalculator.js';
-import { formatTime12h, parseTime24, toTime24 } from '../utils/dateUtils.js';
+import {
+  addDays,
+  combineDateAndTime,
+  formatTime12h,
+  toDateKey,
+  toTime24,
+} from '../utils/dateUtils.js';
 import { translate } from '../i18n/index.js';
 
 export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v2';
 export const MISSED_DOSE_CHANNEL_ID = 'meditrack_missed_doses_v1';
+export const WATER_ROLLING_HORIZON_DAYS = 5;
 
 let handlerConfigured = false;
+let waterScheduleQueue = Promise.resolve();
 
 /**
  * Configures foreground notification presentation behavior.
@@ -579,9 +587,10 @@ export async function sendTestNotification({ alarmTone = 'classic', language = '
 }
 
 /**
- * Schedules daily recurring equal-interval water reminders between startTime and endTime.
+ * Schedules exact equal-interval water reminders across a rolling multi-day horizon
+ * using serialized execution so concurrent calls never create duplicate alarms.
  */
-export async function scheduleWaterReminders({
+async function runScheduleWaterReminders({
   enabled = true,
   startTime = '08:00',
   endTime = '22:00',
@@ -605,47 +614,70 @@ export async function scheduleWaterReminders({
 
   await ensureAndroidNotificationChannels();
   const { times } = generateWaterReminderSchedule(startTime, endTime, count);
+  const now = new Date();
+  const todayKey = toDateKey(now);
+  const minTriggerMs = now.getTime() + 2000;
   const scheduledIds = [];
 
-  for (let idx = 0; idx < times.length; idx++) {
-    const time24 = times[idx];
-    const { hours, minutes } = parseTime24(time24);
+  for (let offset = 0; offset < WATER_ROLLING_HORIZON_DAYS; offset++) {
+    const dateKey = addDays(todayKey, offset);
 
-    try {
-      const id = await Notifications.scheduleNotificationAsync({
-        content: {
-          title: translate(language, 'waterTracker.notificationTitle'),
-          body: translate(language, 'waterTracker.notificationBody', {
-            index: idx + 1,
-            goal: times.length,
-          }),
-          sound: 'default',
-          color: '#14B8A6',
-          priority: Notifications.AndroidNotificationPriority.HIGH,
-          autoDismiss: true,
-          sticky: false,
-          data: {
-            type: 'MEDITRACK_WATER_REMINDER',
-            time24,
-            glassIndex: idx + 1,
-          },
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DAILY,
-          hour: hours,
-          minute: minutes,
-          ...(Platform.OS === 'android' ? { channelId: WATER_CHANNEL_ID } : {}),
-        },
-      });
-      if (id) {
-        scheduledIds.push(id);
+    for (let idx = 0; idx < times.length; idx++) {
+      const time24 = times[idx];
+      const triggerDate = combineDateAndTime(dateKey, time24);
+      if (triggerDate.getTime() <= minTriggerMs) {
+        continue;
       }
-    } catch (error) {
-      console.warn('[MediTrack Water] Failed to schedule reminder:', error?.message || error);
+
+      try {
+        const id = await Notifications.scheduleNotificationAsync({
+          content: {
+            title: translate(language, 'waterTracker.notificationTitle'),
+            body: translate(language, 'waterTracker.notificationBody', {
+              index: idx + 1,
+              goal: times.length,
+            }),
+            sound: 'default',
+            color: '#14B8A6',
+            priority: Notifications.AndroidNotificationPriority.HIGH,
+            autoDismiss: true,
+            sticky: false,
+            data: {
+              type: 'MEDITRACK_WATER_REMINDER',
+              dateKey,
+              time24,
+              glassIndex: idx + 1,
+            },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: triggerDate,
+            ...(Platform.OS === 'android'
+              ? { channelId: WATER_CHANNEL_ID, delivery: 'alarmClock' }
+              : {}),
+          },
+        });
+        if (id) {
+          scheduledIds.push(id);
+        }
+      } catch (error) {
+        console.warn('[MediTrack Water] Failed to schedule reminder:', error?.message || error);
+      }
     }
   }
 
   return scheduledIds;
+}
+
+/**
+ * Serialized entry point for scheduling exact-time water reminders.
+ */
+export function scheduleWaterReminders(options = {}) {
+  const nextTask = waterScheduleQueue
+    .catch(() => [])
+    .then(() => runScheduleWaterReminders(options));
+  waterScheduleQueue = nextTask;
+  return nextTask;
 }
 
 /**

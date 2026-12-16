@@ -315,16 +315,26 @@ export function MedicineProvider({ children }) {
     language,
   ]);
 
-  // Reconcile elapsed missed doses whenever the app returns to foreground
+  // Reconcile elapsed missed doses and top up rolling water reminders whenever the app returns to foreground
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         reconcileMissedDosesNow();
+        if (isSettingsHydrated) {
+          const currentSettings = settingsRef.current;
+          scheduleWaterReminders({
+            enabled: currentSettings.waterRemindersEnabled !== false,
+            startTime: currentSettings.waterStartTime || '08:00',
+            endTime: currentSettings.waterEndTime || '22:00',
+            count: currentSettings.waterGoalGlasses || 8,
+            language: languageRef.current,
+          });
+        }
       }
     });
 
     return () => subscription.remove();
-  }, [reconcileMissedDosesNow]);
+  }, [isSettingsHydrated, reconcileMissedDosesNow]);
 
   const setMedicineNotificationIds = useCallback((id, notificationIds = []) => {
     const nextMedicines = medicinesRef.current.map((med) =>
