@@ -434,25 +434,6 @@ export function AlarmToneScreen() {
             </View>
           </View>
         </AppCard>
-
-        {/* Honest Android Notification Channel & DND/Battery Behavior Notice */}
-        <AppCard style={{ backgroundColor: colors.surfaceSecondary }}>
-          <View style={[styles.noteHeader, rowStyle]}>
-            <Ionicons name="information-circle-outline" size={20} color={colors.secondary} />
-            <Text style={[typography.subtitle, textStyle, { color: colors.textPrimary, flex: 1 }]}>
-              {t('alarmTone.androidBehaviorTitle')}
-            </Text>
-          </View>
-          <Text
-            style={[
-              typography.bodySmall,
-              textStyle,
-              { color: colors.textSecondary, marginTop: 8, lineHeight: 20 },
-            ]}
-          >
-            {t('alarmTone.androidBehaviorBody')}
-          </Text>
-        </AppCard>
       </ScrollView>
       </ScreenTransitionView>
     </View>
