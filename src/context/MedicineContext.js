@@ -16,11 +16,13 @@ import {
   Notifications,
   cancelNotificationsByIds,
   configureNotificationHandler,
+  consumePendingOverlayActions,
   dismissPresentedNotifications,
   ensureAndroidNotificationChannels,
   rescheduleAllMedicines,
   scheduleMedicineNotifications,
   scheduleWaterReminders,
+  subscribeOverlayActions,
 } from '../services/notificationService';
 import { navigateRoot } from '../navigation/navigationRef';
 import { stopAlarmRinging } from '../services/soundService';
@@ -530,6 +532,54 @@ export function MedicineProvider({ children }) {
     },
     [syncSingleMedicineNotifications]
   );
+
+  // Sync Mark-as-Taken / Snooze actions performed on the native Android floating overlay
+  const applyOverlayAction = useCallback(
+    (payload) => {
+      if (!payload || !payload.slotId || payload.slotId === 'test_alarm_dose') {
+        return;
+      }
+      const doseItem = {
+        id: payload.slotId,
+        medicineId: payload.medicineId,
+        medicineName: payload.medicineName,
+        dosage: payload.dosage,
+        dateKey: payload.dateKey,
+        time24: payload.time24,
+        scheduledISO: payload.scheduledISO,
+      };
+      if (payload.action === 'taken') {
+        markDoseTaken(doseItem);
+      } else if (payload.action === 'snooze') {
+        snoozeDose(doseItem, settingsRef.current?.snoozeMinutes || 10);
+      }
+    },
+    [markDoseTaken, snoozeDose]
+  );
+
+  useEffect(() => {
+    if (!isDataHydrated || Platform.OS !== 'android') return undefined;
+
+    const flushPending = async () => {
+      const actions = await consumePendingOverlayActions();
+      for (const action of actions) {
+        applyOverlayAction(action);
+      }
+    };
+
+    flushPending();
+    const unsubLive = subscribeOverlayActions(applyOverlayAction);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        flushPending();
+      }
+    });
+
+    return () => {
+      unsubLive();
+      appStateSub.remove();
+    };
+  }, [isDataHydrated, applyOverlayAction]);
 
   const openReminderModal = useCallback((doseItem) => {
     if (!doseItem) {

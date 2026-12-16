@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -848,7 +849,12 @@ export function AddMedicineScreen({ navigation, route }) {
         </KeyboardAvoidingView>
       </ScreenTransitionView>
 
-      {saveSucceeded ? (
+      <Modal
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        visible={saveSucceeded}
+      >
         <View style={styles.successOverlay} pointerEvents="auto">
           <Animated.View
             entering={popIn(0, DURATION.normal)}
@@ -857,20 +863,18 @@ export function AddMedicineScreen({ navigation, route }) {
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                borderRadius: radius.xl,
-                padding: spacing.xl,
               },
             ]}
           >
             <View style={[styles.successCircle, { backgroundColor: colors.statusTakenBg }]}>
               <Ionicons name="checkmark-circle" size={44} color={colors.statusTaken} />
             </View>
-            <Text style={[typography.h3, { color: colors.textPrimary, marginTop: spacing.md }]}>
+            <Text style={[typography.h3, { color: colors.textPrimary, marginTop: spacing.sm }]}>
               {t('common.done')}
             </Text>
           </Animated.View>
         </View>
-      ) : null}
+      </Modal>
     </View>
   );
 }
@@ -963,17 +967,24 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   successOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     backgroundColor: 'rgba(11, 45, 91, 0.42)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
   successCard: {
-    minWidth: 190,
+    width: 135,
+    height: 135,
+    borderRadius: 24,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    elevation: 8,
+    shadowColor: '#0B2D5B',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
   },
   successCircle: {
     width: 72,

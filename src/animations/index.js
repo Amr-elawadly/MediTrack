@@ -7,3 +7,4 @@ export * from './components/AnimatedCounterText';
 export * from './components/AnimatedFormInput';
 export * from './components/AnimatedSwitch';
 export * from './components/CircularThemeRevealOverlay';
+export * from './components/LanguageTransitionOverlay';

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
 import {
@@ -22,6 +22,7 @@ import { useTranslation } from '../hooks/useTranslation';
 import { previewAlarmTone, stopSoundPreview } from '../services/soundService';
 import {
   getNotificationPermissionStatus,
+  getOverlayPermissionStatus,
   openOverlayPermissionSettings,
   requestNotificationPermissions,
   sendTestNotification,
@@ -41,19 +42,33 @@ export function AlarmToneScreen() {
 
   const [playingToneId, setPlayingToneId] = useState(null);
   const [permissionGranted, setPermissionGranted] = useState(true);
+  const [overlayStatus, setOverlayStatus] = useState({ granted: false, supported: false });
   const [feedbackMessage, setFeedbackMessage] = useState('');
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      const perm = await getNotificationPermissionStatus();
+    const refreshPermissions = async () => {
+      const [perm, overlay] = await Promise.all([
+        getNotificationPermissionStatus(),
+        getOverlayPermissionStatus(),
+      ]);
       if (mounted) {
         setPermissionGranted(perm.granted || perm.status === 'unsupported');
+        setOverlayStatus(overlay);
       }
-    })();
+    };
+
+    refreshPermissions();
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshPermissions();
+      }
+    });
 
     return () => {
       mounted = false;
+      sub.remove();
       stopSoundPreview();
     };
   }, []);
@@ -291,10 +306,31 @@ export function AlarmToneScreen() {
               <View
                 style={[
                   styles.permIcon,
-                  { backgroundColor: colors.secondarySoft, borderRadius: radius.md },
+                  {
+                    backgroundColor: overlayStatus.supported
+                      ? overlayStatus.granted
+                        ? colors.statusTakenBg
+                        : colors.statusWarningBg
+                      : colors.secondarySoft,
+                    borderRadius: radius.md,
+                  },
                 ]}
               >
-                <Ionicons name="browsers-outline" size={20} color={colors.secondary} />
+                <Ionicons
+                  name={
+                    overlayStatus.supported && overlayStatus.granted
+                      ? 'shield-checkmark'
+                      : 'browsers-outline'
+                  }
+                  size={20}
+                  color={
+                    overlayStatus.supported
+                      ? overlayStatus.granted
+                        ? colors.statusTaken
+                        : colors.statusWarning
+                      : colors.secondary
+                  }
+                />
               </View>
               <View style={styles.prefText}>
                 <Text style={[typography.subtitle, textStyle, { color: colors.textPrimary }]}>
@@ -307,7 +343,11 @@ export function AlarmToneScreen() {
                     { color: colors.textSecondary, marginTop: 3, lineHeight: 18 },
                   ]}
                 >
-                  {t('alarmTone.overlayBody')}
+                  {overlayStatus.supported
+                    ? overlayStatus.granted
+                      ? t('alarmTone.overlayGranted')
+                      : `${t('alarmTone.overlayDenied')}\n${t('alarmTone.overlayBody')}`
+                    : t('alarmTone.overlayBody')}
                 </Text>
               </View>
             </View>

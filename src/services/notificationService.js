@@ -1,4 +1,4 @@
-import { Linking, Platform } from 'react-native';
+import { DeviceEventEmitter, Linking, NativeModules, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import {
   AndroidAudioContentType,
@@ -213,13 +213,43 @@ export async function dismissPresentedNotifications(slotId = null) {
 }
 
 /**
+ * Checks Android's "Display over other apps" permission using Settings.canDrawOverlays(context).
+ */
+export async function getOverlayPermissionStatus() {
+  if (Platform.OS !== 'android') {
+    return { granted: false, supported: false };
+  }
+  const overlayModule = NativeModules?.MediTrackOverlay;
+  if (!overlayModule?.canDrawOverlays) {
+    return { granted: false, supported: false };
+  }
+  try {
+    const allowed = await overlayModule.canDrawOverlays();
+    return { granted: Boolean(allowed), supported: true };
+  } catch (_err) {
+    return { granted: false, supported: false };
+  }
+}
+
+/**
  * Opens Android's "Appear on top / Display over other apps" settings screen
- * so background reminders can automatically launch the floating confirmation window.
+ * with MediTrack's package URI so background reminders can auto-launch the popup.
  */
 export async function openOverlayPermissionSettings() {
   if (Platform.OS !== 'android') return;
+  const overlayModule = NativeModules?.MediTrackOverlay;
+  if (overlayModule?.openOverlaySettings) {
+    try {
+      await overlayModule.openOverlaySettings();
+      return;
+    } catch (_err) {
+      // Fall back below if native intent fails
+    }
+  }
   try {
-    await Linking.sendIntent('android.settings.action.MANAGE_OVERLAY_PERMISSION');
+    await Linking.sendIntent('android.settings.action.MANAGE_OVERLAY_PERMISSION', [
+      { key: 'package', value: 'com.meditrack.app' },
+    ]);
   } catch (_err) {
     try {
       await Linking.openSettings();
@@ -227,6 +257,48 @@ export async function openOverlayPermissionSettings() {
       // Safe no-op
     }
   }
+}
+
+/**
+ * Consumes any pending Mark-as-Taken or Snooze actions triggered from the
+ * Android native floating overlay window while the app was closed.
+ */
+export async function consumePendingOverlayActions() {
+  if (Platform.OS !== 'android') {
+    return [];
+  }
+  const overlayModule = NativeModules?.MediTrackOverlay;
+  if (!overlayModule?.consumePendingOverlayActions) {
+    return [];
+  }
+  try {
+    const raw = await overlayModule.consumePendingOverlayActions();
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_err) {
+    return [];
+  }
+}
+
+/**
+ * Subscribes to live Mark-as-Taken / Snooze actions from the Android native
+ * floating overlay window when React Native is active in memory.
+ */
+export function subscribeOverlayActions(onAction) {
+  if (Platform.OS !== 'android' || typeof onAction !== 'function') {
+    return () => {};
+  }
+  const sub = DeviceEventEmitter.addListener('MediTrackOverlayAction', (raw) => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === 'object') {
+        onAction(parsed);
+      }
+    } catch (_err) {
+      // Safe no-op
+    }
+  });
+  return () => sub.remove();
 }
 
 /**

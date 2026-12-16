@@ -254,8 +254,10 @@ export default {
     permissionDenied: 'Permission required to deliver reminders',
     grantPermissionBtn: 'Allow Notifications',
     overlayTitle: 'Floating Popup Outside App',
+    overlayGranted: 'Allowed — floating popup can appear over other apps',
+    overlayDenied: 'Required — tap below to allow "Display over other apps"',
     overlayBody:
-      'In the installed MediTrack APK, enable "Appear on top / Display over other apps" so the medicine confirmation window pops up automatically even when you are outside the app.',
+      'In the installed MediTrack APK, enable "Appear on top / Display over other apps" so the medicine confirmation window pops up automatically even when you are outside the app. On Android 13+ / Realme phones, if the toggle is greyed out, open App Info → ⋮ → Allow restricted settings first.',
     overlayBtn: 'Open "Appear on Top" Settings',
     notificationPrefsTitle: 'Notification Preferences',
     enableNotifications: 'Medication Reminders',

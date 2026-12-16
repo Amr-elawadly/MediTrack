@@ -12,7 +12,6 @@ import * as SystemUI from 'expo-system-ui';
 import { makeImageFromView } from '@shopify/react-native-skia';
 import {
   cancelAnimation,
-  runOnJS,
   useReducedMotion,
   useSharedValue,
   withSpring,
@@ -42,17 +41,17 @@ export function ThemeProvider({ children }) {
   const prewarmedRef = useRef(null);
   const prewarmPromiseRef = useRef(null);
   const langCleanupTimerRef = useRef(null);
-  const activeLangSnapshotRef = useRef(null);
+  const langCommitTimerRef = useRef(null);
+  const langFadeRafRef = useRef(null);
+  const pendingLangTargetRef = useRef(null);
   const themeModeRef = useRef(themeMode);
 
   const [revealState, setRevealState] = useState(null);
   const revealRadius = useSharedValue(0);
   const themeSwitchProgress = useSharedValue(themeMode === 'dark' ? 1 : 0);
 
-  const [langRevealState, setLangRevealState] = useState(null);
-  const langRevealProgress = useSharedValue(0);
-  const langContentProgress = useSharedValue(1);
-  const langTargetDirSv = useSharedValue(1);
+  const [isLangTransitioning, setIsLangTransitioning] = useState(false);
+  const langOverlayOpacity = useSharedValue(0);
 
   useEffect(() => {
     themeModeRef.current = themeMode;
@@ -87,10 +86,15 @@ export function ThemeProvider({ children }) {
       if (langCleanupTimerRef.current) {
         clearTimeout(langCleanupTimerRef.current);
       }
+      if (langCommitTimerRef.current) {
+        clearTimeout(langCommitTimerRef.current);
+      }
+      if (langFadeRafRef.current) {
+        cancelAnimationFrame(langFadeRafRef.current);
+      }
       cancelAnimation(revealRadius);
       cancelAnimation(themeSwitchProgress);
-      cancelAnimation(langRevealProgress);
-      cancelAnimation(langContentProgress);
+      cancelAnimation(langOverlayOpacity);
       try {
         activeSnapshotRef.current?.dispose?.();
       } catch (_err) {
@@ -101,16 +105,10 @@ export function ThemeProvider({ children }) {
       } catch (_err) {
         // Safe no-op
       }
-      try {
-        activeLangSnapshotRef.current?.dispose?.();
-      } catch (_err) {
-        // Safe no-op
-      }
       activeSnapshotRef.current = null;
       prewarmedRef.current = null;
-      activeLangSnapshotRef.current = null;
     };
-  }, [revealRadius, themeSwitchProgress, langRevealProgress, langContentProgress]);
+  }, [revealRadius, themeSwitchProgress, langOverlayOpacity]);
 
   const onRootLayout = useCallback((event) => {
     const { width, height } = event.nativeEvent.layout;
@@ -147,8 +145,7 @@ export function ThemeProvider({ children }) {
       Platform.OS === 'web' ||
       !rootViewRef.current ||
       isTransitioningRef.current ||
-      revealState ||
-      langRevealState
+      revealState
     ) {
       return null;
     }
@@ -190,7 +187,7 @@ export function ThemeProvider({ children }) {
     })();
     prewarmPromiseRef.current = promise;
     return promise;
-  }, [reduceMotion, revealState, langRevealState, disposeSnapshotLater]);
+  }, [reduceMotion, revealState, disposeSnapshotLater]);
 
   const finishReveal = useCallback(() => {
     if (cleanupTimerRef.current) {
@@ -210,107 +207,81 @@ export function ThemeProvider({ children }) {
       clearTimeout(langCleanupTimerRef.current);
       langCleanupTimerRef.current = null;
     }
-    const snap = activeLangSnapshotRef.current;
-    activeLangSnapshotRef.current = null;
-    setLangRevealState(null);
-    langContentProgress.set(1);
-    cancelAnimation(langRevealProgress);
-    langRevealProgress.set(0);
-    isTransitioningRef.current = false;
-    if (snap) {
-      requestAnimationFrame(() => {
-        try {
-          snap.dispose?.();
-        } catch (_err) {
-          // Safe no-op
-        }
-      });
+    if (langCommitTimerRef.current) {
+      clearTimeout(langCommitTimerRef.current);
+      langCommitTimerRef.current = null;
     }
-  }, [langContentProgress, langRevealProgress]);
+    if (langFadeRafRef.current) {
+      cancelAnimationFrame(langFadeRafRef.current);
+      langFadeRafRef.current = null;
+    }
+    pendingLangTargetRef.current = null;
+    cancelAnimation(langOverlayOpacity);
+    langOverlayOpacity.set(0);
+    setIsLangTransitioning(false);
+    isTransitioningRef.current = false;
+  }, [langOverlayOpacity]);
+
+  useLayoutEffect(() => {
+    if (
+      !pendingLangTargetRef.current ||
+      settings.language !== pendingLangTargetRef.current
+    ) {
+      return;
+    }
+    pendingLangTargetRef.current = null;
+    if (langFadeRafRef.current) {
+      cancelAnimationFrame(langFadeRafRef.current);
+    }
+    langFadeRafRef.current = requestAnimationFrame(() => {
+      langFadeRafRef.current = null;
+      langOverlayOpacity.set(
+        withTiming(0, { duration: 180, easing: EASING.exit })
+      );
+      if (langCleanupTimerRef.current) {
+        clearTimeout(langCleanupTimerRef.current);
+      }
+      langCleanupTimerRef.current = setTimeout(finishLangReveal, 195);
+    });
+  }, [settings.language, langOverlayOpacity, finishLangReveal]);
 
   const runLanguageTransition = useCallback(
-    async (commitFn, targetDir = 'ltr') => {
+    (commitFn, targetDir = 'ltr') => {
       if (isTransitioningRef.current) {
         return;
       }
 
-      if (reduceMotion || Platform.OS === 'web' || !rootViewRef.current) {
+      if (reduceMotion || Platform.OS === 'web') {
+        invalidateThemeSnapshot();
         commitFn?.();
         return;
       }
 
       isTransitioningRef.current = true;
+      invalidateThemeSnapshot();
 
-      try {
-        const win = Dimensions.get('window');
-        const metrics = rootMetricsRef.current;
-        const width = metrics.width > 0 ? metrics.width : win.width;
-        const height = metrics.height > 0 ? metrics.height : win.height;
+      const targetLang = targetDir === 'rtl' ? 'ar' : 'en';
+      pendingLangTargetRef.current = targetLang;
+      langOverlayOpacity.set(0);
+      setIsLangTransitioning(true);
+      langOverlayOpacity.set(
+        withTiming(1, { duration: 120, easing: EASING.enter })
+      );
 
-        // Reuse the pre-warmed drawer snapshot when fresh to skip the
-        // ~200ms makeImageFromView capture on tap.
-        let snapshot = null;
-        const warm = prewarmedRef.current;
-        if (
-          warm &&
-          warm.themeMode === themeModeRef.current &&
-          Date.now() - warm.capturedAt < 20000
-        ) {
-          snapshot = warm.snapshot;
-          prewarmedRef.current = null;
-        } else {
-          invalidateThemeSnapshot();
-          snapshot = await makeImageFromView(rootViewRef);
-        }
-        if (!snapshot) {
-          commitFn?.();
-          isTransitioningRef.current = false;
-          return;
-        }
-
-        activeLangSnapshotRef.current = snapshot;
-        langRevealProgress.set(0);
-        langTargetDirSv.set(targetDir === 'rtl' ? -1 : 1);
-        setLangRevealState({ snapshot, width, height, targetDir });
-
-        requestAnimationFrame(() => {
-          langContentProgress.set(0);
-          commitFn?.();
-          requestAnimationFrame(() => {
-            langRevealProgress.set(
-              withTiming(
-                1,
-                { duration: DURATION.moderate, easing: EASING.inOut },
-                (finished) => {
-                  if (finished) {
-                    runOnJS(finishLangReveal)();
-                  }
-                }
-              )
-            );
-            langContentProgress.set(
-              withTiming(1, { duration: DURATION.moderate, easing: EASING.enter })
-            );
-          });
-        });
-
-        langCleanupTimerRef.current = setTimeout(
-          finishLangReveal,
-          DURATION.moderate + 350
-        );
-      } catch (_err) {
-        commitFn?.();
-        finishLangReveal();
+      if (langCommitTimerRef.current) {
+        clearTimeout(langCommitTimerRef.current);
       }
+      langCommitTimerRef.current = setTimeout(() => {
+        langCommitTimerRef.current = null;
+        commitFn?.();
+      }, 125);
+
+      if (langCleanupTimerRef.current) {
+        clearTimeout(langCleanupTimerRef.current);
+      }
+      langCleanupTimerRef.current = setTimeout(finishLangReveal, 650);
     },
-    [
-      reduceMotion,
-      invalidateThemeSnapshot,
-      langRevealProgress,
-      langContentProgress,
-      langTargetDirSv,
-      finishLangReveal,
-    ]
+    [reduceMotion, invalidateThemeSnapshot, langOverlayOpacity, finishLangReveal]
   );
 
   const getRootMetrics = useCallback(() => rootMetricsRef.current, []);
@@ -494,10 +465,8 @@ export function ThemeProvider({ children }) {
       prewarmThemeSnapshot,
       invalidateThemeSnapshot,
       runLanguageTransition,
-      langRevealState,
-      langRevealProgress,
-      langContentProgress,
-      langTargetDirSv,
+      isLangTransitioning,
+      langOverlayOpacity,
     };
   }, [
     themeMode,
@@ -511,10 +480,8 @@ export function ThemeProvider({ children }) {
     prewarmThemeSnapshot,
     invalidateThemeSnapshot,
     runLanguageTransition,
-    langRevealState,
-    langRevealProgress,
-    langContentProgress,
-    langTargetDirSv,
+    isLangTransitioning,
+    langOverlayOpacity,
   ]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

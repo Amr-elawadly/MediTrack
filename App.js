@@ -7,10 +7,12 @@ import Animated, {
   FadeIn,
   ReduceMotion,
   ReducedMotionConfig,
-  useAnimatedStyle,
 } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { CircularThemeRevealOverlay } from './src/animations';
+import {
+  CircularThemeRevealOverlay,
+  LanguageTransitionOverlay,
+} from './src/animations';
 import { BRAND_COLORS } from './src/constants/colors';
 import { SettingsProvider } from './src/context/SettingsContext';
 import { ThemeProvider } from './src/context/ThemeContext';
@@ -28,15 +30,14 @@ import { useTranslation } from './src/hooks/useTranslation';
 function MediTrackRoot() {
   const {
     colors,
+    isDark,
     rootViewRef,
     onRootLayout,
     revealState,
     revealRadius,
     themeSwitchProgress,
-    langRevealState,
-    langRevealProgress,
-    langContentProgress,
-    langTargetDirSv,
+    isLangTransitioning,
+    langOverlayOpacity,
   } = useAppTheme();
   const { settings, isSettingsHydrated } = useSettings();
   const { isDataHydrated } = useMedicines();
@@ -69,16 +70,6 @@ function MediTrackRoot() {
     };
   }, [isSettingsHydrated, isDataHydrated, settings.hasCompletedOnboarding, language]);
 
-  const langContentStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX:
-          (1 - langContentProgress.value) * 14 * langTargetDirSv.value,
-      },
-      { scale: 0.988 + 0.012 * langContentProgress.value },
-    ],
-  }));
-
   if (!isSettingsHydrated || !isDataHydrated || (!fontsLoaded && !fontError)) {
     return (
       <View style={styles.splashContainer}>
@@ -107,7 +98,7 @@ function MediTrackRoot() {
       onLayout={onRootLayout}
       style={[styles.rootFlex, { backgroundColor: colors.background }]}
     >
-      <Animated.View style={[styles.rootFlex, langContentStyle]}>
+      <View style={styles.rootFlex}>
         <StatusBar style="light" backgroundColor={colors.headerBackground} />
         <AppNavigator />
         <DoseReminderModal />
@@ -129,13 +120,17 @@ function MediTrackRoot() {
           }}
           onCancel={() => setApkUpdate(null)}
         />
-      </Animated.View>
+      </View>
       <CircularThemeRevealOverlay
         revealState={revealState}
         radiusSv={revealRadius}
         switchProgressSv={themeSwitchProgress}
-        langRevealState={langRevealState}
-        langProgressSv={langRevealProgress}
+      />
+      <LanguageTransitionOverlay
+        visible={isLangTransitioning}
+        opacitySv={langOverlayOpacity}
+        colors={colors}
+        isDark={isDark}
       />
     </View>
   );

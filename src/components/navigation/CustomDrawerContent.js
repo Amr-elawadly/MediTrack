@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDrawerProgress, useDrawerStatus } from '@react-navigation/drawer';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
+  Extrapolation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -54,11 +55,10 @@ export function CustomDrawerContent(props) {
   const [languageExpanded, setLanguageExpanded] = useState(false);
   const [displayLang, setDisplayLang] = useState(language);
   const [prevLanguage, setPrevLanguage] = useState(language);
-  const [langGroupWidth, setLangGroupWidth] = useState(0);
   const themeSwitchRef = useRef(null);
   const switchCoordsRef = useRef(null);
   const wasDrawerOpenRef = useRef(false);
-  const langSwitchTimerRef = useRef(null);
+  const langGroupWidthSv = useSharedValue(0);
   const langSlideSv = useSharedValue(language === 'ar' ? 1 : 0);
 
   if (language !== prevLanguage) {
@@ -71,37 +71,24 @@ export function CustomDrawerContent(props) {
     langSlideSv.set(reduceMotion ? target : withSpring(target, SPRING.snappy));
   }, [displayLang, reduceMotion, langSlideSv]);
 
-  useEffect(() => {
-    return () => {
-      if (langSwitchTimerRef.current) {
-        clearTimeout(langSwitchTimerRef.current);
-      }
+  const langIndicatorStyle = useAnimatedStyle(() => {
+    const gw = langGroupWidthSv.value;
+    const pillW = gw > 14 ? (gw - 14) / 2 : 0;
+    return {
+      width: pillW,
+      opacity: pillW > 0 ? 1 : 0,
+      transform: [
+        {
+          translateX: langSlideSv.value * (pillW + 6),
+        },
+      ],
     };
-  }, []);
-
-  const langPillWidth = langGroupWidth > 14 ? (langGroupWidth - 14) / 2 : 0;
-
-  const langIndicatorStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX: langSlideSv.value * (langPillWidth + 6),
-      },
-    ],
-  }));
+  });
 
   const handleSelectLanguage = (nextLang) => {
     if (nextLang === displayLang) return;
     setDisplayLang(nextLang);
-    if (langSwitchTimerRef.current) {
-      clearTimeout(langSwitchTimerRef.current);
-    }
-    if (reduceMotion) {
-      setLanguage(nextLang);
-    } else {
-      langSwitchTimerRef.current = setTimeout(() => {
-        setLanguage(nextLang);
-      }, 60);
-    }
+    setLanguage(nextLang, { keepDrawerOpen: drawerStatus === 'open' });
   };
 
   const refreshSwitchCoords = useCallback(() => {
@@ -146,15 +133,14 @@ export function CustomDrawerContent(props) {
 
     if (!wasDrawerOpenRef.current) {
       wasDrawerOpenRef.current = true;
-      const t1 = setTimeout(refreshSwitchCoords, 140);
-      const t2 = setTimeout(refreshSwitchCoords, 310);
-      const t3 = setTimeout(() => {
+      const t1 = setTimeout(refreshSwitchCoords, 450);
+      const t2 = setTimeout(() => {
+        refreshSwitchCoords();
         prewarmThemeSnapshot();
-      }, 330);
+      }, 600);
       return () => {
         clearTimeout(t1);
         clearTimeout(t2);
-        clearTimeout(t3);
       };
     }
 
@@ -246,22 +232,21 @@ export function CustomDrawerContent(props) {
     toggleTheme(origin);
   };
 
+  // Keep sidebar content synchronized 1:1 with the native drawer slide
+  // without secondary width/translation jumps or icon clipping
   const brandAnimatedStyle = useAnimatedStyle(() => {
     if (reduceMotion) return {};
     const p = drawerProgress.value;
     return {
-      opacity: interpolate(p, [0, 1], [0.65, 1]),
-      transform: [{ scale: interpolate(p, [0, 1], [0.93, 1]) }],
+      opacity: interpolate(p, [0, 1], [0.9, 1], Extrapolation.CLAMP),
     };
   });
 
   const menuAnimatedStyle = useAnimatedStyle(() => {
     if (reduceMotion) return {};
     const p = drawerProgress.value;
-    const offset = isRTL ? 14 : -14;
     return {
-      opacity: interpolate(p, [0, 1], [0.55, 1]),
-      transform: [{ translateX: interpolate(p, [0, 1], [offset, 0]) }],
+      opacity: interpolate(p, [0, 1], [0.9, 1], Extrapolation.CLAMP),
     };
   });
 
@@ -271,7 +256,10 @@ export function CustomDrawerContent(props) {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.surface }]}>
+    <View
+      removeClippedSubviews={false}
+      style={[styles.root, { backgroundColor: colors.surface }]}
+    >
       {/* Navy Branded Header with Curved Teal/Surface Wave */}
       <View
         style={[
@@ -321,6 +309,7 @@ export function CustomDrawerContent(props) {
       {/* Menu Items */}
       <ScrollView
         showsVerticalScrollIndicator={false}
+        removeClippedSubviews={false}
         onScrollBeginDrag={invalidateThemeSnapshot}
         onScrollEndDrag={() => {
           refreshSwitchCoords();
@@ -384,7 +373,10 @@ export function CustomDrawerContent(props) {
           <DrawerItemRow
             icon="globe-outline"
             label={t('drawer.language')}
-            onPress={() => setLanguageExpanded((prev) => !prev)}
+            onPress={() => {
+              invalidateThemeSnapshot();
+              setLanguageExpanded((prev) => !prev);
+            }}
             colors={colors}
             typography={typography}
             rowStyle={rowStyle}
@@ -407,7 +399,7 @@ export function CustomDrawerContent(props) {
             <Animated.View
               entering={reduceMotion ? undefined : fadeSlideIn(0, { distance: 6, duration: DURATION.fast })}
               exiting={reduceMotion ? undefined : softFadeOut(DURATION.instant)}
-              onLayout={(e) => setLangGroupWidth(e.nativeEvent.layout.width)}
+              onLayout={(e) => langGroupWidthSv.set(e.nativeEvent.layout.width)}
               style={[
                 styles.langPillGroup,
                 {
@@ -417,20 +409,17 @@ export function CustomDrawerContent(props) {
                 },
               ]}
             >
-              {langPillWidth > 0 ? (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.langActiveIndicator,
-                    {
-                      width: langPillWidth,
-                      backgroundColor: colors.primaryButton,
-                      borderRadius: radius.sm,
-                    },
-                    langIndicatorStyle,
-                  ]}
-                />
-              ) : null}
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.langActiveIndicator,
+                  {
+                    backgroundColor: colors.primaryButton,
+                    borderRadius: radius.sm,
+                  },
+                  langIndicatorStyle,
+                ]}
+              />
 
               <AnimatedPressable
                 onPress={() => handleSelectLanguage('en')}
