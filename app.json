@@ -59,6 +59,7 @@
       "@react-native-community/datetimepicker",
       "./plugins/withMediTrackAlarm",
       "./plugins/withMediTrackOcr",
+      "./plugins/withGradleSecurityFix",
       "expo-font",
       "expo-asset",
       [
@@ -81,7 +82,8 @@
           "cameraPermission": "Allow MediTrack to open the camera to take an optional photo of your medicine.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {
