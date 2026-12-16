@@ -1,4 +1,4 @@
-import { Platform, Vibration } from 'react-native';
+import { NativeModules, Platform, Vibration } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 
 const SOUND_ASSETS = {
@@ -116,6 +116,13 @@ export async function startAlarmRinging(toneId = 'classic') {
  */
 export function stopAlarmRinging() {
   stopSoundPreview();
+  if (Platform.OS === 'android') {
+    try {
+      NativeModules?.MediTrackOverlay?.stopNativeAlarm?.();
+    } catch (_err) {
+      // Safe no-op
+    }
+  }
   if (isVibrating && Platform.OS !== 'web') {
     try {
       Vibration.cancel();

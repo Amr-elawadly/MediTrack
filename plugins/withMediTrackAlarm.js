@@ -21,6 +21,7 @@ const KOTLIN_SERVICE_SOURCE = `package com.meditrack.app
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -83,10 +84,35 @@ class MediTrackPresentationDelegate(context: Context) : ExpoPresentationDelegate
     built.flags = built.flags or android.app.Notification.FLAG_INSISTENT
 
     val reqTag = notification.notificationRequest?.identifier
+    val appCtx = context.applicationContext
+    val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      built.channelId ?: ""
+    } else {
+      ""
+    }
+    val rawSoundName = when {
+      channelId.contains("digital") -> "digital_alarm"
+      channelId.contains("gentle") -> "gentle_reminder"
+      else -> "classic_bell"
+    }
+
+    try {
+      val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      val isSilentOrVibrate = am == null ||
+        am.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
+        am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0
+      if (isSilentOrVibrate) {
+        Handler(Looper.getMainLooper()).post {
+          MediTrackAlarmPlayer.start(appCtx, rawSoundName, 15_000L)
+        }
+      }
+    } catch (_: Throwable) {
+    }
+
     if (reqTag != null) {
-      val appCtx = context.applicationContext
       Handler(Looper.getMainLooper()).postDelayed({
         try {
+          MediTrackAlarmPlayer.stop()
           val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
           val active = nm?.activeNotifications?.firstOrNull { it.tag == reqTag }
           if (active != null) {
@@ -102,7 +128,6 @@ class MediTrackPresentationDelegate(context: Context) : ExpoPresentationDelegate
     }
 
     if (!isAppInForeground(context) && canDrawOverlays(context)) {
-      val appCtx = context.applicationContext
       val titleStr = notification.notificationRequest?.content?.title ?: ""
       val bodyCopy = bodyJson?.toString() ?: "{}"
       Handler(Looper.getMainLooper()).post {
@@ -127,6 +152,73 @@ class MediTrackPresentationDelegate(context: Context) : ExpoPresentationDelegate
     return procs.any {
       it.processName == pkg &&
         it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+  }
+}
+`;
+
+const ALARM_PLAYER_KOTLIN = `package com.meditrack.app
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+
+object MediTrackAlarmPlayer {
+  private val handler = Handler(Looper.getMainLooper())
+  @Volatile
+  private var player: MediaPlayer? = null
+  private var stopRunnable: Runnable? = null
+
+  @Synchronized
+  fun start(appCtx: Context, rawResName: String, durationMs: Long = 15_000L) {
+    stop()
+    try {
+      var resId = appCtx.resources.getIdentifier(rawResName, "raw", appCtx.packageName)
+      if (resId == 0) {
+        resId = appCtx.resources.getIdentifier("classic_bell", "raw", appCtx.packageName)
+      }
+      if (resId == 0) return
+
+      val afd = appCtx.resources.openRawResourceFd(resId) ?: return
+      val mp = MediaPlayer()
+      val attrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+      mp.setAudioAttributes(attrs)
+      mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+      afd.close()
+      mp.isLooping = true
+      mp.setVolume(1.0f, 1.0f)
+      mp.prepare()
+      mp.start()
+      player = mp
+
+      val r = Runnable { stop() }
+      stopRunnable = r
+      handler.postDelayed(r, durationMs)
+    } catch (_: Throwable) {
+      stop()
+    }
+  }
+
+  @Synchronized
+  fun stop() {
+    stopRunnable?.let { handler.removeCallbacks(it) }
+    stopRunnable = null
+    val mp = player ?: return
+    player = null
+    try {
+      if (mp.isPlaying) {
+        mp.stop()
+      }
+    } catch (_: Throwable) {
+    }
+    try {
+      mp.release()
+    } catch (_: Throwable) {
     }
   }
 }
@@ -448,6 +540,7 @@ object MediTrackOverlayWindow {
   }
 
   private fun cancelNotification(appCtx: Context, reqTag: String?) {
+    MediTrackAlarmPlayer.stop()
     try {
       val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         ?: return
@@ -555,6 +648,11 @@ class MediTrackOverlayModule(reactContext: ReactApplicationContext) :
         promise.reject("OVERLAY_SETTINGS_ERROR", err.message, err)
       }
     }
+  }
+
+  @ReactMethod
+  fun stopNativeAlarm() {
+    MediTrackAlarmPlayer.stop()
   }
 
   @ReactMethod
@@ -739,6 +837,11 @@ function withMediTrackKotlinSource(config) {
       fs.writeFileSync(
         path.join(targetDir, 'MediTrackNotificationsService.kt'),
         KOTLIN_SERVICE_SOURCE,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(targetDir, 'MediTrackAlarmPlayer.kt'),
+        ALARM_PLAYER_KOTLIN,
         'utf8'
       );
       fs.writeFileSync(
