@@ -15,7 +15,7 @@ import { generateWaterReminderSchedule } from '../utils/waterScheduleCalculator.
 import { formatTime12h, parseTime24, toTime24 } from '../utils/dateUtils.js';
 import { translate } from '../i18n/index.js';
 
-export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v1';
+export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v2';
 export const MISSED_DOSE_CHANNEL_ID = 'meditrack_missed_doses_v1';
 
 let handlerConfigured = false;
@@ -89,7 +89,7 @@ export async function ensureAndroidNotificationChannels() {
     await Notifications.setNotificationChannelAsync(WATER_CHANNEL_ID, {
       name: 'MediTrack Water Reminders',
       importance: AndroidImportance?.HIGH ?? 6,
-      sound: 'gentle_reminder.wav',
+      sound: 'default',
       vibrationPattern: [0, 220, 120, 220],
       enableVibrate: true,
       enableLights: true,
@@ -619,7 +619,7 @@ export async function scheduleWaterReminders({
             index: idx + 1,
             goal: times.length,
           }),
-          sound: 'gentle_reminder.wav',
+          sound: 'default',
           color: '#14B8A6',
           priority: Notifications.AndroidNotificationPriority.HIGH,
           autoDismiss: true,
@@ -672,7 +672,7 @@ export async function sendTestWaterNotification({ language = 'en', goal = 8 } = 
           index: 1,
           goal,
         }),
-        sound: 'gentle_reminder.wav',
+        sound: 'default',
         color: '#14B8A6',
         priority: Notifications.AndroidNotificationPriority.HIGH,
         autoDismiss: true,
