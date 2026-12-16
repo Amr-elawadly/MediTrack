@@ -51,7 +51,8 @@ Missing doses, taking doses at irregular intervals, or forgetting whether a sche
 
 | Feature Area | Implemented Capabilities |
 | :--- | :--- |
-| **Medication Management** | Create, view, edit, and delete medications (`AddMedicineScreen`, `MedicineDetailsScreen`, `MyMedicinesScreen`). Supports name, dosage amount, 8 icon-paired units (`mg`, `ml`, `mcg`, `g`, `tablet`, `capsule`, `drops`, `IU`), food instructions (`Before food`, `After food`, `With food`, `No restriction`), treatment duration (`1–365` days), optional camera/gallery photo (`expo-image-picker` + `expo-file-system`), and offline Android ML Kit OCR name scanning (`withMediTrackOcr` + `ocrService.js`). |
+| **Medication Management** | Create, view, edit, and delete medications (`AddMedicineScreen`, `MedicineDetailsScreen`, `MyMedicinesScreen`). Supports name, dosage amount, 8 icon-paired units (`mg`, `ml`, `mcg`, `g`, `tablet`, `capsule`, `drops`, `IU`), food instructions (`Before food`, `After food`, `With food`, `No restriction`), treatment duration (`1–365` days), and optional camera/gallery medicine photos (`expo-image-picker` + `expo-file-system`). |
+| **Offline Medicine Box Scanning (OCR)** | 100% offline on-device scanning of medicine boxes/labels in `AddMedicineScreen` using **Google ML Kit Text Recognition** (`com.google.mlkit:text-recognition:16.0.1`) bridged through a custom Android Kotlin native module (`MediTrackOcrModule.kt`). Automatically extracts the primary medicine name, alternative one-tap candidate chips, and dosage (`mg`, `mcg`, `g`, `IU`, `ml`, `drops`) with zero cloud APIs or internet connection. |
 | **Automatic Equal-Interval Scheduling** | Generates `1–8` daily dose times spaced by `Math.round(1440 / dosesPerDay)` minutes from `firstDoseTime`, handles midnight wraparound (`rawMinutes >= 1440`), previews the live schedule while editing, and anchors treatment window bounds to `startDate + firstDoseTime`. |
 | **Reminders & Notifications** | Rolling 7-day local notification scheduling (`expo-notifications`), foreground/tap reminder modal (`DoseReminderModal`) with **Mark as Taken** and **Remind Later (Snooze)**, 15-second looping alarm tone playback (`expo-audio`), automatic missed-dose alerts at `+60` minutes, and Android native `MediTrackNotificationsService` (`CATEGORY_ALARM`, `FLAG_INSISTENT` 15-second auto-silence, boot persistence, and optional background overlay trigger). |
 | **Daily Medication Tracking** | Interactive `Daily Schedule` (`ScheduleScreen`) with a 5-day date strip, per-day Taken/Pending/Missed summary, **time-locked** "Mark Taken" protection (prevents marking future doses early), and `HomeScreen` animated adherence progress ring (`ProgressRing`) + upcoming dose card. |
@@ -59,10 +60,22 @@ Missing doses, taking doses at irregular intervals, or forgetting whether a sche
 | **Daily Water Tracker** | Dedicated `WaterTrackerScreen` accessible from the sidebar drawer with glass-by-glass check-in (`250 ml / glass`), configurable daily goal & time window, automatic daily date reset, and equal-interval local water reminder notifications that deep-link directly to `WaterTracker`. |
 | **Health Tips** | Swipeable 8-tip educational carousel (`HealthTipsScreen`) with custom category illustrations, takeaways, Medication Safety Do's & Don'ts, and medical disclaimer. |
 | **Light & Dark Themes** | Complete light/dark color system (`ThemeContext`) persisted in `AsyncStorage`, featuring a GPU-accelerated **circular reveal transition** (`@shopify/react-native-skia` + `react-native-reanimated`) originating from the drawer toggle knob. |
-| **Bilingual & RTL Support** | Full English (`en`) and Arabic (`ar`) localization (`263` keys each) with dynamic `isRTL` layout mirroring (`rowStyle`, `textStyle`, `chevronForward`), directional stack transitions, RTL drawer positioning (`right` vs `left`), and a Skia cross-dissolve + directional glide language transition. |
+| **Bilingual & RTL Support** | Full English (`en`) and Arabic (`ar`) localization (`265` keys each) with dynamic `isRTL` layout mirroring (`rowStyle`, `textStyle`, `chevronForward`), directional stack transitions, RTL drawer positioning (`right` vs `left`), and a branded theme-aware `LanguageTransitionOverlay` during EN ↔ AR switches. |
 | **Custom Alarm Tones** | Three bundled `.wav` tones (`classic_bell.wav`, `digital_alarm.wav`, `gentle_reminder.wav`), live sound preview & stop controls in `AlarmToneScreen`, snooze duration selector (`5 / 10 / 15 min`), notification toggle, and Android channel/overlay settings shortcuts. |
 | **Animations & Micro-Interactions** | Centralized motion tokens (`src/animations/tokens.js`) and presets (`src/animations/presets.js`): UI-thread spring press feedback (`AnimatedPressable`), animated counters (`AnimatedCounterText`), animated SVG progress ring, staggered card entrances, pure Reanimated `AnimatedSwitch`, and automatic `ReduceMotion.System` support. |
 | **OTA & APK Update Support** | Integrated `expo-updates` (`runtimeVersion: { policy: "appVersion" }`) for JS OTA updates and `appUpdateService.js` (`version.json` check on Android launch) for prompting users when a newer native APK is published. |
+
+### Offline Medicine Box Scanning (On-Device OCR)
+MediTrack includes a fully offline medicine box scanner wired into `AddMedicineScreen` so users can photograph or pick a medicine package and auto-fill the medicine name and dosage without any internet connection or cloud OCR service:
+
+1. **Image Capture (`expo-image-picker` + `expo-file-system`)**: The user captures a photo with the camera or selects one from the gallery; the image is persisted locally inside the app's document directory (`src/services/imageService.js`).
+2. **On-Device ML Kit Recognition (`plugins/withMediTrackOcr.js` → `MediTrackOcrModule.kt`)**: An Expo CNG config plugin injects `com.google.mlkit:text-recognition:16.0.1` into `app/build.gradle`, registers `MediTrackOcrPackage` in `MainApplication.kt`, and exposes `NativeModules.MediTrackOcr.recognizeText(imageUri)`. ML Kit's bundled Latin on-device model (`TextRecognizerOptions.DEFAULT_OPTIONS`) extracts every text line along with its pixel bounding box (`height`, `width`, `top`, `left`).
+3. **Pure-JS Heuristic Parsing (`src/services/ocrService.js` + `src/utils/medicineOcrParser.js`)**:
+   - Filters out packaging noise (expiry/lot/batch codes, URLs, storage warnings, and generic dosage-form-only lines).
+   - Scores and ranks candidate medicine names using bounding-box height and position, preserving pharmaceutical/vitamin tokens (`XR`, `SR`, `CR`, `ER`, `HCL`, `D3`, `B12`, `K2`).
+   - Extracts dosage strength and unit (`mg`, `mcg`, `g`, `IU`, `ml`, `drops`) via regex and prioritizes strength units.
+   - Auto-fills or offers one-tap candidate chips in `AddMedicineScreen`.
+4. **Graceful Fallback**: `isNativeOcrAvailable()` safely returns `false` on Expo Go, iOS, and Web so the photo attachment feature still works without crashing; full offline OCR activates automatically in the standalone Android APK.
 
 ---
 
@@ -84,7 +97,8 @@ All versions below are taken directly from [`package.json`](package.json) and [`
 | **Audio** | `expo-audio` | `~58.0.12` | Previewing and looping `.wav` alarm tones in-app (`soundService.js`) |
 | **Animations** | `react-native-reanimated` | `4.7.1` | UI-thread shared values, springs, `withTiming`, layout transitions, `ReducedMotionConfig` |
 | **Worklets** | `react-native-worklets` | `0.13.0` | Reanimated 4 UI-thread worklet runtime |
-| **2D / GPU Graphics** | `@shopify/react-native-skia` | `2.14.0` | `makeImageFromView` snapshot capture and luminance-masked circular theme reveal + language cross-dissolve |
+| **2D / GPU Graphics** | `@shopify/react-native-skia` | `2.14.0` | `makeImageFromView` snapshot capture and luminance-masked circular Dark/Light theme reveal |
+| **On-Device OCR (Android)** | `com.google.mlkit:text-recognition` (via `plugins/withMediTrackOcr.js`) | `16.0.1` | 100% offline medicine box text recognition bridged to JS via custom Kotlin `MediTrackOcrModule.kt` & `MediTrackOcrPackage.kt` |
 | **Vector Graphics** | `react-native-svg` | `15.16.0` | Curved drawer wave header and animated `ProgressRing` |
 | **Gestures & Screens** | `react-native-gesture-handler`, `react-native-screens`, `react-native-safe-area-context` | `~3.3.0`, `~4.31.0`, `~5.11.1` | Drawer gestures, native screen freezing (`freezeOnBlur`), and safe-area insets |
 | **Pickers & Media** | `@react-native-community/datetimepicker`, `expo-image-picker`, `expo-file-system` | `9.2.1`, `~58.0.10`, `~58.0.18` | Native time/date selection, camera/gallery medicine photos, persistent local image storage |
