@@ -351,5 +351,8 @@ export default {
     message: 'MediTrack v{{version}} is ready to download.',
     downloadBtn: 'Download',
     laterBtn: 'Later',
+    otaTitle: 'Update Ready',
+    otaMessage: 'A new MediTrack update has been downloaded. Restart now to apply it.',
+    restartBtn: 'Restart Now',
   },
 };

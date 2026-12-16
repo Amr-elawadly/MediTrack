@@ -5,6 +5,7 @@ import {
   toLocalISOString,
 } from './dateUtils.js';
 import { MISSED_GRACE_MINUTES, buildDoseSlotId, isDoseSlotInTreatmentWindow } from './doseReconciler.js';
+import { generateWaterReminderSchedule } from './waterScheduleCalculator.js';
 
 export const DEFAULT_ROLLING_HORIZON_DAYS = 7;
 
@@ -135,6 +136,49 @@ export function buildUpcomingMissedNotificationPlan(
         scheduledISO,
         triggerDate,
         isSnoozed: hasValidSnooze,
+      });
+    }
+  }
+
+  plan.sort((a, b) => a.triggerDate.getTime() - b.triggerDate.getTime());
+  return plan;
+}
+
+/**
+ * Computes upcoming exact-date water reminder trigger dates over the same rolling
+ * 7-day horizon used by medicine reminders, sorted chronologically.
+ */
+export function buildUpcomingWaterNotificationPlan(
+  { startTime = '08:00', endTime = '22:00', count = 8 } = {},
+  now = new Date(),
+  horizonDays = DEFAULT_ROLLING_HORIZON_DAYS
+) {
+  const { times } = generateWaterReminderSchedule(startTime, endTime, count);
+  if (!Array.isArray(times) || times.length === 0) {
+    return [];
+  }
+
+  const todayKey = toDateKey(now);
+  const minTriggerMs = now.getTime() + 2000;
+  const plan = [];
+
+  for (let offset = 0; offset <= horizonDays; offset++) {
+    const dateKey = addDays(todayKey, offset);
+
+    for (let idx = 0; idx < times.length; idx++) {
+      const time24 = times[idx];
+      const triggerDate = combineDateAndTime(dateKey, time24);
+      if (triggerDate.getTime() <= minTriggerMs) {
+        continue;
+      }
+
+      plan.push({
+        slotId: `water_${dateKey}_${time24}`,
+        dateKey,
+        time24,
+        glassIndex: idx + 1,
+        totalCount: times.length,
+        triggerDate,
       });
     }
   }

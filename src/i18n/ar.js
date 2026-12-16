@@ -349,5 +349,8 @@ export default {
     message: 'الإصدار الجديد من MediTrack ({{version}}) جاهز للتحميل.',
     downloadBtn: 'تحميل',
     laterBtn: 'لاحقاً',
+    otaTitle: 'تحديث جاهز',
+    otaMessage: 'تم تنزيل تحديث جديد لتطبيق MediTrack. أعد التشغيل الآن لتطبيقه.',
+    restartBtn: 'إعادة التشغيل الآن',
   },
 };

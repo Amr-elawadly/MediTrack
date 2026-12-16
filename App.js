@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import * as Updates from 'expo-updates';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Animated, {
   FadeIn,
@@ -47,6 +48,7 @@ function MediTrackRoot() {
     ...MaterialCommunityIcons.font,
   });
   const [apkUpdate, setApkUpdate] = useState(null);
+  const [otaUpdateReady, setOtaUpdateReady] = useState(false);
   const checkedUpdateRef = useRef(false);
 
   useEffect(() => {
@@ -65,6 +67,23 @@ function MediTrackRoot() {
         setApkUpdate(info);
       }
     });
+
+    if (Platform.OS !== 'web' && !__DEV__ && Updates?.isEnabled) {
+      (async () => {
+        try {
+          const check = await Updates.checkForUpdateAsync();
+          if (check?.isAvailable) {
+            const fetched = await Updates.fetchUpdateAsync();
+            if (active && fetched?.isNew) {
+              setOtaUpdateReady(true);
+            }
+          }
+        } catch (_err) {
+          // Offline or update server unavailable; fail silently
+        }
+      })();
+    }
+
     return () => {
       active = false;
     };
@@ -119,6 +138,18 @@ function MediTrackRoot() {
             setApkUpdate(null);
           }}
           onCancel={() => setApkUpdate(null)}
+        />
+        <ConfirmDialog
+          visible={otaUpdateReady && !apkUpdate}
+          title={t('appUpdate.otaTitle')}
+          message={t('appUpdate.otaMessage')}
+          confirmLabel={t('appUpdate.restartBtn')}
+          cancelLabel={t('appUpdate.laterBtn')}
+          onConfirm={() => {
+            setOtaUpdateReady(false);
+            Updates.reloadAsync().catch(() => {});
+          }}
+          onCancel={() => setOtaUpdateReady(false)}
         />
       </View>
       <CircularThemeRevealOverlay

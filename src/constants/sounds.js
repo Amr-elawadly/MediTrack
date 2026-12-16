@@ -9,6 +9,7 @@ export const LEGACY_CHANNEL_IDS = [
   'meditrack_alarm_digital_v1',
   'meditrack_alarm_gentle_v1',
   'meditrack_water_reminders_v1',
+  'meditrack_water_reminders_v2',
 ];
 
 export const ALARM_SOUNDS = [

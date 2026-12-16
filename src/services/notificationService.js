@@ -1,4 +1,5 @@
 import { DeviceEventEmitter, Linking, NativeModules, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import {
   AndroidAudioContentType,
@@ -8,22 +9,18 @@ import {
 } from 'expo-notifications';
 import { ALARM_SOUNDS, LEGACY_CHANNEL_IDS, getAlarmSoundById } from '../constants/sounds.js';
 import {
+  DEFAULT_ROLLING_HORIZON_DAYS,
   buildUpcomingMissedNotificationPlan,
   buildUpcomingNotificationPlan,
+  buildUpcomingWaterNotificationPlan,
 } from '../utils/notificationPlanner.js';
-import { generateWaterReminderSchedule } from '../utils/waterScheduleCalculator.js';
-import {
-  addDays,
-  combineDateAndTime,
-  formatTime12h,
-  toDateKey,
-  toTime24,
-} from '../utils/dateUtils.js';
+import { formatTime12h, toTime24 } from '../utils/dateUtils.js';
 import { translate } from '../i18n/index.js';
 
-export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v2';
+export const WATER_CHANNEL_ID = 'meditrack_water_reminders_v3';
 export const MISSED_DOSE_CHANNEL_ID = 'meditrack_missed_doses_v1';
-export const WATER_ROLLING_HORIZON_DAYS = 5;
+export const WATER_ROLLING_HORIZON_DAYS = DEFAULT_ROLLING_HORIZON_DAYS;
+const WATER_NOTIFICATION_IDS_KEY = '@meditrack_water_notification_ids_v1';
 
 let handlerConfigured = false;
 let waterScheduleQueue = Promise.resolve();
@@ -96,7 +93,7 @@ export async function ensureAndroidNotificationChannels() {
   try {
     await Notifications.setNotificationChannelAsync(WATER_CHANNEL_ID, {
       name: 'MediTrack Water Reminders',
-      importance: AndroidImportance?.HIGH ?? 6,
+      importance: AndroidImportance?.MAX ?? 7,
       sound: 'default',
       vibrationPattern: [0, 220, 120, 220],
       enableVibrate: true,
@@ -587,8 +584,54 @@ export async function sendTestNotification({ alarmTone = 'classic', language = '
 }
 
 /**
- * Schedules exact equal-interval water reminders across a rolling multi-day horizon
- * using serialized execution so concurrent calls never create duplicate alarms.
+ * Cancels all previously scheduled water reminders using both persisted IDs
+ * (matching medicine cancellation) and live OS inspection (type or channelId)
+ * so legacy DAILY or orphaned water alarms can never fire twice.
+ */
+async function cancelAllWaterReminders() {
+  try {
+    const rawIds = await AsyncStorage.getItem(WATER_NOTIFICATION_IDS_KEY);
+    if (rawIds) {
+      const parsed = JSON.parse(rawIds);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        await cancelNotificationsByIds(parsed);
+      }
+    }
+  } catch (_err) {
+    // Safe no-op
+  }
+
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const req of scheduled || []) {
+      const notifType = req?.content?.data?.type;
+      const triggerChannelId = req?.trigger?.channelId;
+      const isWaterNotif =
+        notifType === 'MEDITRACK_WATER_REMINDER' ||
+        (typeof triggerChannelId === 'string' &&
+          triggerChannelId.startsWith('meditrack_water_reminders'));
+      if (isWaterNotif && req?.identifier) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(req.identifier);
+        } catch (_err) {
+          // Safe no-op
+        }
+      }
+    }
+  } catch (_err) {
+    // Safe no-op
+  }
+
+  try {
+    await AsyncStorage.setItem(WATER_NOTIFICATION_IDS_KEY, JSON.stringify([]));
+  } catch (_err) {
+    // Safe no-op
+  }
+}
+
+/**
+ * Schedules exact equal-interval water reminders using the same 7-day rolling
+ * DATE + alarmClock pipeline and persisted ID tracking as medicine reminders.
  */
 async function runScheduleWaterReminders({
   enabled = true,
@@ -601,7 +644,7 @@ async function runScheduleWaterReminders({
     return [];
   }
 
-  await cancelScheduledNotificationsByTypes(['MEDITRACK_WATER_REMINDER']);
+  await cancelAllWaterReminders();
 
   if (!enabled) {
     return [];
@@ -613,57 +656,55 @@ async function runScheduleWaterReminders({
   }
 
   await ensureAndroidNotificationChannels();
-  const { times } = generateWaterReminderSchedule(startTime, endTime, count);
-  const now = new Date();
-  const todayKey = toDateKey(now);
-  const minTriggerMs = now.getTime() + 2000;
+  const plan = buildUpcomingWaterNotificationPlan(
+    { startTime, endTime, count },
+    new Date(),
+    WATER_ROLLING_HORIZON_DAYS
+  );
   const scheduledIds = [];
 
-  for (let offset = 0; offset < WATER_ROLLING_HORIZON_DAYS; offset++) {
-    const dateKey = addDays(todayKey, offset);
-
-    for (let idx = 0; idx < times.length; idx++) {
-      const time24 = times[idx];
-      const triggerDate = combineDateAndTime(dateKey, time24);
-      if (triggerDate.getTime() <= minTriggerMs) {
-        continue;
-      }
-
-      try {
-        const id = await Notifications.scheduleNotificationAsync({
-          content: {
-            title: translate(language, 'waterTracker.notificationTitle'),
-            body: translate(language, 'waterTracker.notificationBody', {
-              index: idx + 1,
-              goal: times.length,
-            }),
-            sound: 'default',
-            color: '#14B8A6',
-            priority: Notifications.AndroidNotificationPriority.HIGH,
-            autoDismiss: true,
-            sticky: false,
-            data: {
-              type: 'MEDITRACK_WATER_REMINDER',
-              dateKey,
-              time24,
-              glassIndex: idx + 1,
-            },
+  for (const item of plan) {
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: translate(language, 'waterTracker.notificationTitle'),
+          body: translate(language, 'waterTracker.notificationBody', {
+            index: item.glassIndex,
+            goal: item.totalCount,
+          }),
+          sound: 'default',
+          color: '#14B8A6',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          autoDismiss: true,
+          sticky: false,
+          data: {
+            type: 'MEDITRACK_WATER_REMINDER',
+            slotId: item.slotId,
+            dateKey: item.dateKey,
+            time24: item.time24,
+            glassIndex: item.glassIndex,
           },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: triggerDate,
-            ...(Platform.OS === 'android'
-              ? { channelId: WATER_CHANNEL_ID, delivery: 'alarmClock' }
-              : {}),
-          },
-        });
-        if (id) {
-          scheduledIds.push(id);
-        }
-      } catch (error) {
-        console.warn('[MediTrack Water] Failed to schedule reminder:', error?.message || error);
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: item.triggerDate,
+          ...(Platform.OS === 'android'
+            ? { channelId: WATER_CHANNEL_ID, delivery: 'alarmClock' }
+            : {}),
+        },
+      });
+      if (id) {
+        scheduledIds.push(id);
       }
+    } catch (error) {
+      console.warn('[MediTrack Water] Failed to schedule reminder:', error?.message || error);
     }
+  }
+
+  try {
+    await AsyncStorage.setItem(WATER_NOTIFICATION_IDS_KEY, JSON.stringify(scheduledIds));
+  } catch (_err) {
+    // Safe no-op
   }
 
   return scheduledIds;
@@ -706,7 +747,7 @@ export async function sendTestWaterNotification({ language = 'en', goal = 8 } = 
         }),
         sound: 'default',
         color: '#14B8A6',
-        priority: Notifications.AndroidNotificationPriority.HIGH,
+        priority: Notifications.AndroidNotificationPriority.MAX,
         autoDismiss: true,
         sticky: false,
         data: {
@@ -717,7 +758,9 @@ export async function sendTestWaterNotification({ language = 'en', goal = 8 } = 
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: targetDate,
-        ...(Platform.OS === 'android' ? { channelId: WATER_CHANNEL_ID } : {}),
+        ...(Platform.OS === 'android'
+          ? { channelId: WATER_CHANNEL_ID, delivery: 'alarmClock' }
+          : {}),
       },
     });
     return { ok: true };
